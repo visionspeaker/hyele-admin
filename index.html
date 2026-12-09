@@ -111,7 +111,23 @@
   #board .bst .k{font-size:.95em;opacity:.7;font-weight:700}
   #board .bst .v{font-size:2.2em;font-weight:900;line-height:1.1}
   #board .bst.hl .v{color:#fbbf24}
-  #board .bclock{margin-left:auto;text-align:right}
+  #board .bclock{margin-left:auto;text-align:right;flex:none}
+  /* 수습평가 마감 알림(12/9) — 머리줄 빈 공간. D-10부터, 마감 지나도 1·2차 평가가 끝날 때까지 */
+  #board .balerts{flex:1;min-width:0;display:flex;flex-direction:column;gap:.45em;margin:0 1.6em;justify-content:center}
+  #board .bal{display:flex;align-items:center;gap:.7em;border-radius:.8em;padding:.5em .9em;font-size:1.15em;line-height:1.25;min-width:0;background:rgba(251,191,36,.14);border:1px solid rgba(251,191,36,.45)}
+  #board .bal .ic{font-size:1.1em;flex:none}
+  #board .bal .k{font-weight:900;flex:none}
+  #board .bal .d{font-weight:900;font-variant-numeric:tabular-nums;flex:none;border-radius:.4em;padding:.05em .5em;background:#fbbf24;color:#3b2500}
+  #board .bal .nm{font-weight:800;flex:none}
+  #board .bal .sub{opacity:.85;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #board .bal .st{flex:none;font-size:.9em;opacity:.95}
+  #board .bal .st b{color:#86efac}#board .bal .st i{font-style:normal;color:#fca5a5}
+  #board .bal.soon{background:rgba(249,115,22,.18);border-color:rgba(249,115,22,.6)}
+  #board .bal.soon .d{background:#f97316;color:#fff}
+  #board .bal.over{background:rgba(239,68,68,.22);border-color:rgba(239,68,68,.75);animation:bapulse 2.4s ease-in-out infinite}
+  #board .bal.over .d{background:#ef4444;color:#fff}
+  @keyframes bapulse{50%{background:rgba(239,68,68,.34)}}
+  #board .balmore{font-size:1em;opacity:.75;padding-left:.4em}
   #board .bclock b{display:block;font-size:2.6em;font-weight:900;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
   #board .bclock span{font-size:1.05em;opacity:.75}
   #board .blive{display:inline-flex;align-items:center;gap:.4em}
@@ -237,7 +253,42 @@ function boardKeyText(key, e){
   return out.length? out.join(' · ') : '';
 }
 var BOARD_SHIFT=[[0,0],[10,6],[-8,12],[6,-10],[-12,-4],[4,10]];
-var BOARD={data:[], at:0, fail:0, loading:false};
+var BOARD={data:[], at:0, fail:0, loading:false, prob:[]};
+/* 수습평가 마감 알림(12/9) — 인사평가 서버(syncProbAlert, 1시간마다)가 링크 공개 시트에
+ * 가린 이름·부서·마감일·1·2차 완료만 기록. 여기서 D-day를 계산해 머리줄에 최대 3명 표시 */
+var PROB_ALERT_SHEET='1ZiJne82Ogz7fsT97dqLrmeCrd5M4oWbYG63n9o43Ez8';
+function boardProbFetch(){
+  if(!boardOn()) return;
+  var cb='__pa_'+Math.floor(Math.random()*1e9), s=document.createElement('script'), done=false;
+  function fin(){ if(done) return; done=true; try{ delete window[cb]; }catch(e){ window[cb]=undefined; } if(s.parentNode) s.parentNode.removeChild(s); }
+  window[cb]=function(resp){
+    try{
+      if(resp && resp.table){
+        var cols=resp.table.cols.map(function(c){ return (c.label||'').trim(); });
+        var ix=function(n){ return cols.indexOf(n); }, v=function(r,i){ var c=(r.c||[])[i]; return c && c.v!=null ? String(c.v).trim() : ''; };
+        if(ix('이름')>=0 && ix('마감일')>=0){
+          BOARD.prob=(resp.table.rows||[]).map(function(r){ return {nm:v(r,ix('이름')), dept:v(r,ix('부서')), due:v(r,ix('마감일')), r1:v(r,ix('1차완료'))==='TRUE', r2:v(r,ix('2차완료'))==='TRUE'}; }).filter(function(p){ return p.nm && /^\d{4}-\d{2}-\d{2}$/.test(p.due); });
+          boardPaint();
+        }
+      }
+    }catch(e){}
+    fin();
+  };
+  s.onerror=fin; setTimeout(fin,15000);
+  s.src='https://docs.google.com/spreadsheets/d/'+PROB_ALERT_SHEET+'/gviz/tq?headers=1&_='+Date.now()+'&tqx=out:json;responseHandler:'+cb;
+  document.head.appendChild(s);
+}
+function boardProbHtml(now){
+  var t0=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  var a=BOARD.prob.map(function(p){ var q=p.due.split('-'); var d=new Date(+q[0],+q[1]-1,+q[2]); return {p:p, left:Math.round((d-t0)/86400000), due:(+q[1])+'/'+(+q[2])}; })
+    .filter(function(x){ return x.left<=10; }).sort(function(x,y){ return x.left-y.left; });
+  if(!a.length) return '';
+  return a.slice(0,3).map(function(x){
+    var cls=x.left<0?'over':x.left<=3?'soon':'', dd=x.left<0?'마감 지남 D+'+(-x.left):x.left===0?'오늘 마감':'D-'+x.left;
+    return '<div class="bal '+cls+'"><span class="ic">⚠</span><span class="k">수습평가</span><span class="d">'+dd+'</span><span class="nm">'+esc(x.p.nm)+'</span>'+
+      '<span class="sub">'+esc(x.p.dept)+' · 마감 '+x.due+'</span><span class="st">1차 '+(x.p.r1?'<b>완료</b>':'<i>미완료</i>')+' · 2차 '+(x.p.r2?'<b>완료</b>':'<i>미완료</i>')+'</span></div>';
+  }).join('')+(a.length>3?'<div class="balmore">외 '+(a.length-3)+'명</div>':'');
+}
 function bPad(n){return (n<10?'0':'')+n;}
 function boardSheets(){ return BOARD_KEYS.map(function(k){return SHEETS.filter(function(s){return s.key===k;})[0];}).filter(Boolean); }
 /* 공휴일(대체공휴일·선거일 포함) — 이날은 종일 검정 화면 (11/3)
@@ -271,7 +322,7 @@ function boardPaint(){
   var on=boardOn(), hint=document.getElementById('boardHint');
   box.classList.toggle('off', !on); document.body.classList.toggle('boardoff', !on); if(hint) hint.classList.toggle('off', !on);
   if(!on){ BOARD.wasOff=true; return; }
-  if(BOARD.wasOff){ BOARD.wasOff=false; BOARD.data=[]; BOARD.at=0; boardFetch(); }
+  if(BOARD.wasOff){ BOARD.wasOff=false; BOARD.data=[]; BOARD.at=0; boardFetch(); boardProbFetch(); }
   var now=new Date(), start=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime(), nowT=now.getTime();
   var DW=['일','월','화','수','목','금','토'];
   var today=BOARD.data.filter(function(e){ return e.date && e.date.getTime()>=start && e.date.getTime()<=nowT+600000; });
@@ -293,6 +344,7 @@ function boardPaint(){
   box.innerHTML='<div class="btop"><div class="blogo"><img src="./admin-icon-192.png" alt=""></div>'+
     '<div class="bttl"><b>오늘의 신청 현황</b><span>HANYANG ELECTRIC · ADMIN</span></div>'+
     '<div class="bstats"><div class="bst"><div class="k">오늘 신청</div><div class="v">'+all+'</div></div><div class="bst hl"><div class="k">최근 30분</div><div class="v">'+nw+'</div></div></div>'+
+    '<div class="balerts">'+boardProbHtml(now)+'</div>'+
     '<div class="bclock"><b>'+bPad(now.getHours())+':'+bPad(now.getMinutes())+'</b><span>'+(now.getMonth()+1)+'월 '+now.getDate()+'일 '+DW[now.getDay()]+'요일</span><br>'+
     (BOARD.fail>=2? '<span class="blive off"><i></i>연결 확인 중 · '+(at? bPad(at.getHours())+':'+bPad(at.getMinutes())+' 기준':'')+'</span>'
                   : '<span class="blive"><i></i>'+(at? '30초마다 자동 갱신 · '+bPad(at.getHours())+':'+bPad(at.getMinutes())+':'+bPad(at.getSeconds()) : '불러오는 중…')+'</span>')+'</div></div>'+
@@ -326,7 +378,8 @@ function boardBoot(){
   document.addEventListener('click',function(){ try{ var d=document.documentElement; (d.requestFullscreen||d.webkitRequestFullscreen||function(){}).call(d); }catch(e){} boardWake(); if(hint.parentNode) hint.remove(); },{once:true});
   document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible'){ boardWake(); boardFetch(); } });
   window.addEventListener('resize',function(){ boardFit(); });
-  boardPaint(); boardFetch(); boardWake();
+  boardPaint(); boardFetch(); boardProbFetch(); boardWake();
+  setInterval(boardProbFetch, 300000);                         /* 수습평가 알림 5분마다 */
   setInterval(boardFetch, 30000);                              /* 30초마다 새로 */
   setInterval(boardPaint, 20000);                              /* 시계·NEW·번인 방지 */
   /* 6시간마다 통째로 새로 불러오기는 뺐다(11/12) — 다시 불러오면 화면을 눌러 켠 전체 화면이 풀림. 앱을 고치면 모니터에서 직접 새로고침 */
